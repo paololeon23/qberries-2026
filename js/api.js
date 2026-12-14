@@ -96,16 +96,25 @@
     var url = apiUrl();
     if (!url || !online()) return Promise.resolve(null);
     var sep = url.indexOf("?") >= 0 ? "&" : "?";
-    /* Paralelo + caché servidor: año completo en segundos, no minutos. */
-    var timeoutMs = Math.max((QBE.config && QBE.config.timeoutMs) || 60000, 120000);
-    var wantSize = Number(opts.pageSize) || 6000;
+    /* Directo: un solo POST con todo el pack (sin 6 páginas ni refrescos a medias). */
+    var timeoutMs = Math.max((QBE.config && QBE.config.timeoutMs) || 60000, 180000);
+    var wantSize = Number(opts.pageSize) || 12000;
     var concurrency = Math.max(2, Math.min(5, Number(opts.concurrency) || 4));
     function ok(data) {
       if (!data || data.ok === false) throw { message: (data && data.message) || "El servidor no devolvió horas extras." };
       return data;
     }
+    function notifyDone(data) {
+      var total = Number(data && data.total) || ((data && data.records) || []).length;
+      if (data && data.total == null) data.total = total;
+      if (typeof opts.onPage === "function") {
+        try {
+          opts.onPage(data, { page: 0, pages: 1, total: total, done: true });
+        } catch (errPg) {}
+      }
+      return data;
+    }
     function fetchPageOnce(page, pageSize) {
-      /* Sin fresh=1: usa caché gzip del servidor (rápido). */
       var q = "action=he&page=" + page +
         "&pageSize=" + (pageSize || wantSize) +
         "&_=" + Date.now();
@@ -113,9 +122,9 @@
     }
     function fetchPage(page, pageSize) {
       return fetchPageOnce(page, pageSize).catch(function () {
-        return sleep(500).then(function () { return fetchPageOnce(page, pageSize); });
+        return sleep(400).then(function () { return fetchPageOnce(page, pageSize); });
       }).catch(function () {
-        return sleep(1000).then(function () { return fetchPageOnce(page, pageSize); });
+        return sleep(800).then(function () { return fetchPageOnce(page, pageSize); });
       });
     }
     function mapPool(items, limit, worker) {
@@ -135,63 +144,41 @@
       for (c = 0; c < Math.min(limit, items.length); c += 1) starters.push(next());
       return Promise.all(starters).then(function () { return out; });
     }
-    return fetchPage(0, wantSize).then(function (first) {
-      var pages = Number(first && first.pages) || 1;
-      var total = Number(first && first.total) || ((first.records || []).length);
-      if (first && !first.total) first.total = total;
-      if (typeof opts.onPage === "function") {
-        try { opts.onPage(first, { page: 0, pages: pages, total: total, done: pages <= 1 }); } catch (errPg) {}
-      }
-      if (pages <= 1) return first;
-      var pageSize = Number(first.pageSize) || wantSize;
-      var pageNums = [];
-      var p;
-      for (p = 1; p < pages; p += 1) pageNums.push(p);
-      var slots = new Array(pages);
-      slots[0] = (first.records || []).slice();
-      var got = (first.records || []).length;
-      return mapPool(pageNums, concurrency, function (pageNum) {
-        return fetchPage(pageNum, pageSize).then(function (part) {
-          var rows = (part && part.records) || [];
-          slots[pageNum] = rows;
-          got += rows.length;
-          var merged = [];
-          var i;
-          for (i = 0; i < slots.length; i += 1) {
-            if (slots[i] && slots[i].length) merged = merged.concat(slots[i]);
+    function loadPaged() {
+      return fetchPage(0, wantSize).then(function (first) {
+        var pages = Number(first && first.pages) || 1;
+        var total = Number(first && first.total) || ((first.records || []).length);
+        if (first && !first.total) first.total = total;
+        if (pages <= 1) return notifyDone(first);
+        var pageSize = Number(first.pageSize) || wantSize;
+        var pageNums = [];
+        var p;
+        for (p = 1; p < pages; p += 1) pageNums.push(p);
+        var slots = new Array(pages);
+        slots[0] = (first.records || []).slice();
+        return mapPool(pageNums, concurrency, function (pageNum) {
+          return fetchPage(pageNum, pageSize).then(function (part) {
+            slots[pageNum] = (part && part.records) || [];
+            return slots[pageNum];
+          });
+        }).then(function () {
+          var all = [];
+          var j;
+          for (j = 0; j < slots.length; j += 1) {
+            if (slots[j] && slots[j].length) all = all.concat(slots[j]);
           }
-          first.records = merged;
-          first.total = total || got;
-          if (typeof opts.onPage === "function") {
-            try {
-              opts.onPage(first, {
-                page: pageNum,
-                pages: pages,
-                total: total || got,
-                done: got >= total || merged.length >= total,
-              });
-            } catch (errPg2) {}
-          }
-          return rows;
+          first.records = all;
+          first.total = total || all.length;
+          first.pages = 1;
+          return notifyDone(first);
         });
-      }).then(function () {
-        var all = [];
-        var j;
-        for (j = 0; j < slots.length; j += 1) {
-          if (slots[j] && slots[j].length) all = all.concat(slots[j]);
-        }
-        first.records = all;
-        first.total = total || all.length;
-        if (typeof opts.onPage === "function") {
-          try {
-            opts.onPage(first, { page: pages - 1, pages: pages, total: first.total, done: true });
-          } catch (errDone) {}
-        }
-        return first;
       });
-    }).catch(function () {
-      return post("he", {}).then(ok);
-    });
+    }
+    /* Primero todo junto por POST; si falla, GET por páginas grandes. */
+    return post("he", {}, { timeoutMs: timeoutMs, retries: 1 })
+      .then(ok)
+      .then(notifyDone)
+      .catch(function () { return loadPaged(); });
   }
 
   function pushHe(pack) {

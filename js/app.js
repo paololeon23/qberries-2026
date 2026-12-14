@@ -376,13 +376,18 @@
     return applyMoney(records);
   }
 
-  /* Por chunks: no congela la UI con decenas de miles de HE. */
+  /* Chunks grandes: menos pausas, cálculo más directo. */
   function completeRecordsAsync(records) {
     records = records || [];
     if (!records.length) return Promise.resolve(records);
     if (!QBE.parser) return Promise.resolve(applyMoney(records));
+    if (records.length <= 8000) {
+      completeRecordsRange(records, 0, records.length);
+      applyMoney(records);
+      return Promise.resolve(records);
+    }
     var i = 0;
-    var CHUNK = 2500;
+    var CHUNK = 8000;
     return new Promise(function (resolve) {
       function tick() {
         var end = Math.min(i + CHUNK, records.length);
@@ -1596,7 +1601,7 @@
       var empty = 0;
       var failed = 0;
       var idx = 0;
-      setLoading(true, "1/" + files.length + " · Leyendo Excel…");
+      setLoading(true, "Leyendo " + files.length + " archivo(s)…");
       function finishOk() {
         setLoading(true, "Finalizando lote…");
         pendingFiles = [];
@@ -1621,7 +1626,6 @@
             QBE.shell.toast(added ? ("Fechas cargadas · " + days + " día(s) · " + total + " HE") : "Sin horas extras", !added);
           }
           if (added) {
-            /* Mantener overlay: no saltar a planilla y luego al dashboard (pestañeo). */
             setLoading(true, "Preparando gráficos…");
             return yieldUi().then(function () {
               return offerPreviewModal();
@@ -1633,51 +1637,47 @@
           setLoading(false);
         });
       }
-      /* Uno por uno; Worker + chunks; si uno falla, sigue (el lote no se detiene). */
-      function step() {
-        if (idx >= files.length) return finishOk();
-        var file = files[idx];
-        var n = idx + 1;
-        idx += 1;
-        var label = n + "/" + files.length;
-        setLoading(true, label + " · Leyendo Excel…");
-        var beat = setInterval(function () {
-          setLoading(true, label + " · Trabajando…");
-        }, 2500);
-        return yieldUi().then(function () {
-          return readExcel(file);
-        }).then(function (parsed) {
-          setLoading(true, label + " · Calculando HE…");
-          return yieldUi().then(function () {
-            return completeRecordsAsync(((parsed && parsed.records) || []).slice()).then(function (records) {
-              if (!records.length) {
-                empty += 1;
-                return;
-              }
-              localLots.push({
-                id: "lot-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-                fileName: (file && file.name) || (parsed && parsed.fileName) || "Archivo",
-                at: new Date().toISOString(),
-                records: records,
-                areas: (parsed && parsed.areas) || [],
-                sheets: (parsed && parsed.sheets) || [],
-                dates: uniqueDates(records),
-              });
-              bumpLotsCache();
-              added += 1;
+      /* Varios a la vez, sin “Trabajando…” intermitente: más directo. */
+      var pool = Math.min(3, files.length);
+      function processOne(file, n) {
+        setLoading(true, n + "/" + files.length + " · Leyendo Excel…");
+        return readExcel(file).then(function (parsed) {
+          setLoading(true, n + "/" + files.length + " · Calculando HE…");
+          return completeRecordsAsync(((parsed && parsed.records) || []).slice()).then(function (records) {
+            if (!records.length) {
+              empty += 1;
+              return;
+            }
+            localLots.push({
+              id: "lot-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+              fileName: (file && file.name) || (parsed && parsed.fileName) || "Archivo",
+              at: new Date().toISOString(),
+              records: records,
+              areas: (parsed && parsed.areas) || [],
+              sheets: (parsed && parsed.sheets) || [],
+              dates: uniqueDates(records),
             });
+            bumpLotsCache();
+            added += 1;
           });
         }).catch(function () {
           failed += 1;
-        }).then(function () {
-          clearInterval(beat);
-          return step();
-        }, function () {
-          clearInterval(beat);
-          return step();
         });
       }
-      return step().finally(function () {
+      function runPool() {
+        function next() {
+          if (idx >= files.length) return Promise.resolve();
+          var file = files[idx];
+          var n = idx + 1;
+          idx += 1;
+          return processOne(file, n).then(next);
+        }
+        var starters = [];
+        var c;
+        for (c = 0; c < pool; c += 1) starters.push(next());
+        return Promise.all(starters).then(finishOk);
+      }
+      return runPool().finally(function () {
         processingLots = false;
       });
     };
@@ -3188,45 +3188,6 @@
       ? QBE.api.loadHeMeta().catch(function () { return null; })
       : Promise.resolve(null);
 
-    var paintedPartial = false;
-    var lastPartialPaint = 0;
-    function paintProgress(partial, info) {
-      var n = ((partial && partial.records) || []).length;
-      var tot = Number(info && info.total) || n;
-      setStatus(
-        "Servidor · cargando " + n.toLocaleString("es-PE") +
-          " / " + tot.toLocaleString("es-PE") + " HE…",
-        "ok"
-      );
-      if (!partial || !n) return;
-      /* Primera página: monta el panel. Siguientes: actualiza pack sin resetear filtros. */
-      if (!hasLocal && !paintedPartial) {
-        paintedPartial = true;
-        if (QBE.select && QBE.select.closeAll) QBE.select.closeAll();
-        applyServerPack(partial, {
-          forcePaint: true,
-          toast: false,
-          resetFilters: true,
-        });
-        setLoading(false);
-        lastPartialPaint = n;
-        return;
-      }
-      /* Ya hay panel visible: no mantener el modal encima. */
-      setLoading(false);
-      if (!paintedPartial && !hasLocal) return;
-      /* Refresco suave cada ~4k filas nuevas (gráficos van creciendo). */
-      if (n - lastPartialPaint < 3500 && !(info && info.done)) return;
-      lastPartialPaint = n;
-      if (QBE.select && QBE.select.closeAll) QBE.select.closeAll();
-      pack.records = partial.records || pack.records;
-      pack.areas = mergeAreaList(partial.areas, pack.areas);
-      pack.source = "api";
-      pack.total = tot;
-      pack.fingerprint = packFingerprint(partial, pack.records);
-      pack.generatedAt = (partial && partial.generatedAt) || pack.generatedAt;
-      try { refresh(); } catch (errRef) {}
-    }
     return metaPromise.then(function (meta) {
       if (meta && meta.fingerprint && meta.fingerprint === localFp && hasLocal) {
         writeCacheMeta(meta.fingerprint, meta.total, meta.generatedAt);
@@ -3237,17 +3198,13 @@
         );
         return null;
       }
-      return QBE.api.loadHe({
-        pageSize: 6000,
-        concurrency: 4,
-        onPage: function (partial, info) {
-          paintProgress(partial, info);
-        },
-      });
+      setStatus("Servidor · cargando HE…", "ok");
+      /* Un solo golpe: todo el pack junto, sin pintar página por página. */
+      return QBE.api.loadHe({});
     }).then(function (data) {
       if (data == null) return;
       if (!data) {
-        if (force && !hasLocal && !paintedPartial) {
+        if (force && !hasLocal) {
           previewMode = false;
           usePack({ records: [], areas: [], sheets: [], generatedAt: "", fileName: "" }, "empty");
           setStatus("El servidor no devolvió horas extras.", "warn");
@@ -3259,7 +3216,7 @@
       applyServerPack(data, {
         forcePaint: true,
         toast: !!force,
-        resetFilters: (!!force || !hasLocal) && !paintedPartial,
+        resetFilters: !!force || !hasLocal,
       });
     }).catch(function (err) {
       var msg = (err && err.message) || "No se pudo leer la planilla en línea.";

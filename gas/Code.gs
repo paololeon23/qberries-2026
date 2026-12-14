@@ -1312,7 +1312,8 @@ function loadPack_(opts) {
   try { oficial = readOficialPack_(); } catch (errOf) { oficial = null; }
   var all = (oficial && oficial.records) || [];
   var total = all.length;
-  if (autoPage && !pageSize && total > 2500) pageSize = 4000;
+  /* Páginas grandes: menos idas/vueltas si el cliente pide GET paginado. */
+  if (autoPage && !pageSize && total > 2500) pageSize = 12000;
   if (!pageSize) pageSize = total > 0 ? total : 0;
   var pages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   if (page > pages - 1) page = Math.max(0, pages - 1);
