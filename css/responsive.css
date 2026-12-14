@@ -1,70 +1,245 @@
 @media (max-width: 1180px) {
   .kpis { width: 100%; margin-left: 0; }
   .filters {
-    grid-template-columns: repeat(4, minmax(110px, 1fr));
     width: 100%;
     flex: 0 0 auto;
   }
+  .filters .field-mes,
+  .filters .field-fundo,
+  .filters .field-desde,
+  .filters .field-hasta {
+    flex: 1 1 110px;
+    width: auto;
+    max-width: none;
+  }
   .dash-head { align-items: stretch; }
-  .grid-main { min-height: min(640px, calc(100vh - 230px)); }
+  .grid-main { min-height: 0; }
+}
+@media (max-width: 1100px) {
+  .planilla-cal-wrap {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .planilla-dates-scroll,
+  .planilla-cal-scroll {
+    min-height: 0;
+    padding: 8px;
+  }
 }
 @media (max-width: 900px) {
+  .page.on[data-page="planilla"] .planilla-card:has(.planilla-dates-board) {
+    min-height: 0;
+    overflow: visible;
+  }
+  .page.on[data-page="planilla"] {
+    height: auto;
+    max-height: none;
+  }
+  .planilla-dates-card {
+    padding: 12px 10px 10px;
+    overflow: visible;
+    height: auto;
+  }
+  .planilla-dates-scroll,
+  .planilla-cal-scroll {
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    padding: 8px;
+    overflow: visible;
+  }
+  .planilla-cal-wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .planilla-cal-month {
+    padding: 6px 5px 5px;
+    border-radius: 9px;
+  }
+  .planilla-cal-title {
+    font-size: 11px;
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+  .planilla-cal-weekdays,
+  .planilla-cal-grid {
+    gap: 1px;
+  }
+  .planilla-cal-day {
+    border-radius: 4px;
+    padding: 1px;
+  }
+  .planilla-cal-num {
+    font-size: 10px;
+  }
+  .planilla-cal-people {
+    display: none;
+  }
   .grid-main {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     gap: 10px;
   }
-  .col-left { grid-template-rows: none; gap: 10px; }
+  .col-left,
+  .col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .col-left > .card:nth-child(1),
+  .col-left > .card:nth-child(2),
+  .col-right > .card:nth-child(1),
+  .col-right > .card:nth-child(2) {
+    grid-column: auto;
+    grid-row: auto;
+    height: auto;
+  }
   .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     flex: 0 0 auto;
+  }
+  .filters > .field {
+    flex: 1 1 calc(50% - 8px);
+    max-width: none;
+    width: auto;
   }
   .kpis {
     flex: 0 0 auto;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
     gap: 8px;
     width: 100%;
+    max-width: none;
   }
-  .kpi,
-  .kpi-imp,
-  .kpi-colab {
+  .kpi {
     min-width: 0;
-    width: 100%;
-    min-height: 62px;
-    padding: 12px 16px;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    border-radius: 18px;
+    width: auto;
+    min-height: 70px;
+    padding: 10px 12px;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 14px;
+  }
+  .kpi-hrs { flex: 1.45 1 180px; min-width: 0; }
+  .kpi-imp { flex: 1.55 1 196px; min-width: 0; }
+  .kpi-colab {
+    flex: 1 1 140px;
+    max-width: 168px;
   }
   .kpi .value,
   .kpi-imp .value,
   .kpi-colab .value {
     margin-top: 0;
-    font-size: 22px;
+    font-size: 16px;
   }
-  .kpi-imp .value { font-size: 18px; }
-  .kpi .label { font-size: 12px; letter-spacing: 0.03em; }
-  .chart, #chart-cost-area, #chart-week {
+  .kpi-imp .value { font-size: 14px; }
+  .kpi .label { font-size: 11px; letter-spacing: 0.01em; }
+  .chart, #chart-hrs-area, #chart-cost-area, #chart-week, #chart-fundo {
     flex: none;
-    height: 260px;
-    min-height: 260px;
+    height: 320px !important;
+    min-height: 300px !important;
+    max-height: 380px;
   }
   .table-tools { flex-wrap: wrap; }
   .table-tools input { min-width: 0; width: 100%; }
   .table-scroll { overflow: auto; }
-  .table-scroll-lg { max-height: 70vh; min-height: 280px; }
+  .table-scroll-lg { max-height: 70vh; min-height: 0; }
+  .table-scroll.is-empty,
+  .table-scroll-lg.is-empty { max-height: none; }
   table.he { min-width: 860px; }
 }
 @media (max-width: 640px) {
   .dash-head { display: flex; flex-direction: column; gap: 14px; padding: 2px 0 12px; }
+  .shared-filters.on { flex-direction: column; align-items: stretch; }
   .card { padding: 8px 10px 6px; }
   .card h2 { font-size: 15px; }
-  .chart, #chart-cost-area, #chart-week { height: 240px; min-height: 240px; }
-  .page.on[data-page="planilla"] { min-height: calc(100vh - 160px); align-items: flex-start; padding-top: 28px; }
-  .planilla-card { padding: 16px; border-radius: 20px; }
-  .dropzone { padding: 32px 16px 28px; }
+  .chart, #chart-hrs-area, #chart-cost-area, #chart-week, #chart-fundo {
+    height: 280px !important;
+    min-height: 260px !important;
+    max-height: 320px;
+  }
+  .page.on[data-page="planilla"] { min-height: calc(100vh - 160px); padding-top: 12px; }
+  .page.on[data-page="sueldos"] { padding-top: 12px; }
+  .planilla-wrap, .planilla-wrap-wide { width: 100%; max-width: 100%; }
+  .planilla-card, .sueldos-card { padding: 14px 12px; border-radius: 14px; }
+  .planilla-card-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .planilla-file-chips-top {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .planilla-file-chip-name { max-width: 160px; }
+  .planilla-dates-head h2 { font-size: 15px; }
+  .planilla-dates-summary { font-size: 11px; }
+  .planilla-dates-scroll,
+  .planilla-cal-scroll {
+    height: auto;
+    min-height: 0;
+    padding: 8px;
+    border-radius: 10px;
+  }
+  .planilla-cal-wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .planilla-cal-month {
+    padding: 6px 5px 5px;
+  }
+  .planilla-cal-weekdays span {
+    font-size: 8px;
+    letter-spacing: 0.02em;
+  }
+  .planilla-cal-day {
+    aspect-ratio: 1 / 1;
+    border-radius: 4px;
+  }
+  .planilla-cal-num { font-size: 10px; }
+  .planilla-cal-people { display: none; }
+  .planilla-excel-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    padding: 7px 8px;
+  }
+  .remun-modal-form { grid-template-columns: 1fr; }
+  .remun-modal-form .remun-f-dni,
+  .remun-modal-form .remun-f-apellidos,
+  .remun-modal-form .remun-f-nombres,
+  .remun-modal-form .remun-f-area { grid-column: auto; }
+  .planilla-main {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .planilla-side {
+    padding: 10px;
+  }
+  .dropzone { padding: 28px 14px 24px; }
+  .dropzone-side { padding: 12px 10px; }
+  .planilla-actions { flex-direction: column; }
+  .planilla-actions .tool-btn,
+  .planilla-actions .ghost-btn { width: 100%; }
+  .planilla-steps { gap: 8px 12px; }
+  .qbe-modal-panel { padding: 18px 14px 14px; }
+  .qbe-modal-head { gap: 12px; }
+  .qbe-modal-head-text h2 { font-size: 16px; }
+  .qbe-modal-actions { flex-direction: column-reverse; }
+  .qbe-modal-actions .tool-btn,
+  .qbe-modal-actions .ghost-btn { width: 100%; }
+  .qbe-modal-pager { gap: 8px; }
+  .qbe-modal-pg-meta { font-size: 11px; text-align: center; }
+  .sueldo-form { padding-bottom: 6px; }
+  .cloud-dock {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .spin { animation: none; }
+  .spin,
+  .qbe-cloud-loader-svg > g,
+  .qbe-cloud-loader #qbe-cld-shapes > g > g > circle,
+  .qbe-cloud-loader #qbe-cld-lines > g > line {
+    animation: none;
+  }
 }

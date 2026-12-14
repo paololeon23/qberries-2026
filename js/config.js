@@ -17,14 +17,15 @@
   }
   root.QBE.config = {
     apiUrl: apiUrl,
-    timeoutMs: 40000,
+    timeoutMs: 60000,
     staleMs: 8000,
-    retries: 1,
+    retries: 2,
     moneda: "PEN",
     simbolo: "S/",
     empresa: "QBerries",
     pageSize: 80,
     cacheKey: "qbe.he.pack",
+    lotsKey: "qbe.he.planilla.lots",
     tz: "America/Lima",
     usuario: "Administrador",
     clave: "eduardo2026",

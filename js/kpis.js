@@ -1,16 +1,25 @@
-/* KPIs: total HE, costo y colaboradores. Animación suave sin trabar el hilo. */
+/* KPIs dashboard: Total HE, Valorizado y Cantidad de personas (según filtros). */
 (function (root) {
   var QBE = root.QBE || (root.QBE = {});
   var running = {};
 
   function fmtHours(n) {
-    return Number(n || 0).toLocaleString("es-PE", { maximumFractionDigits: 0 });
+    return Math.round(Number(n) || 0).toLocaleString("es-PE") + " h";
   }
   function fmtMoney(n) {
     return "S/ " + Number(n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function fmtInt(n) {
     return Number(n || 0).toLocaleString("es-PE", { maximumFractionDigits: 0 });
+  }
+
+  function clearMeta(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = true;
+    el.textContent = "";
+    el.className = "kpi-meta";
+    el.removeAttribute("title");
   }
 
   function animate(id, from, to, formatter, ms) {
@@ -24,7 +33,7 @@
     }
     if (running[id]) QBE.perf.caf(running[id]);
     var start = QBE.perf.nowMs();
-    ms = ms || 420;
+    ms = ms || 280;
     function step(now) {
       var t = Math.min(1, (now - start) / ms);
       var e = 1 - Math.pow(1 - t, 3);
@@ -46,7 +55,15 @@
     animate("kpi-hrs", last.totalHrs, kpis.totalHrs, fmtHours);
     animate("kpi-imp", last.totalImp, kpis.totalImp, fmtMoney);
     animate("kpi-colab", last.colaboradores, kpis.colaboradores, fmtInt);
-    last = { totalHrs: kpis.totalHrs, totalImp: kpis.totalImp, colaboradores: kpis.colaboradores };
+    /* Sin % vs. mes anterior (impreciso y sumaba trabajo en cada filtro). */
+    clearMeta("kpi-hrs-meta");
+    clearMeta("kpi-imp-meta");
+    clearMeta("kpi-colab-meta");
+    last = {
+      totalHrs: Number(kpis.totalHrs) || 0,
+      totalImp: Number(kpis.totalImp) || 0,
+      colaboradores: Number(kpis.colaboradores) || 0,
+    };
   }
 
   QBE.kpis = {

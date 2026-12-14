@@ -1,0 +1,149 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 2470 >>
+stream
+BT
+/F2 16.0 Tf
+1 0 0 1 48.0 789.9 Tm
+(QBerries - Horas Extras) Tj
+/F2 13.0 Tf
+1 0 0 1 48.0 764.9 Tm
+(Calculo de Valorizado HE \(normativa\)) Tj
+/F1 8.0 Tf
+1 0 0 1 48.0 742.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 729.9 Tm
+(1\) Horas extras del dia) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 712.9 Tm
+(Jornada laboral de control = 9.6 h \(reloj / Excel\).) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 697.9 Tm
+(  HE = max\(0, Total horas del dia - 9.6\)) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 681.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 666.9 Tm
+(2\) Valor hora \(pago\)) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 649.9 Tm
+(  Valor hora normal = Jornal diario / 8) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 633.9 Tm
+(  HE 25% = Valor hora normal x 1.25) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 617.9 Tm
+(  HE 35% = Valor hora normal x 1.35) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 601.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 586.9 Tm
+(3\) Tramos de pago) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 569.9 Tm
+(  Primeras 2 horas extras -> 25%) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 553.9 Tm
+(  Desde la 3a hora extra -> 35%) Tj
+/F1 8.0 Tf
+1 0 0 1 48.0 537.9 Tm
+() Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 524.9 Tm
+(  hrs25 = min\(HE, 2\)) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 508.9 Tm
+(  hrs35 = max\(0, HE - 2\)) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 492.9 Tm
+(  Imp25 = hrs25 x \(jornal/8\) x 1.25) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 476.9 Tm
+(  Imp35 = hrs35 x \(jornal/8\) x 1.35) Tj
+/F2 11.0 Tf
+1 0 0 1 48.0 460.9 Tm
+(  Valorizado = Imp25 + Imp35) Tj
+/F1 12.0 Tf
+1 0 0 1 48.0 444.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 427.9 Tm
+(4\) Ejemplo A - Jornal S/ 41.00 - 1.5 HE) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 410.9 Tm
+(  Hora normal = 41 / 8 = 5.125) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 395.9 Tm
+(  Hora 25% = 5.125 x 1.25 = 6.40625) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 380.9 Tm
+(  Importe = 1.5 x 6.40625 = S/ 9.61) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 365.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 350.9 Tm
+(5\) Ejemplo B - Jornal S/ 50.00 - 3 HE) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 333.9 Tm
+(  Hora normal = 50 / 8 = 6.25) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 318.9 Tm
+(  2 h al 25% = 2 x 7.8125 = 15.625) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 303.9 Tm
+(  1 h al 35% = 1 x 8.4375 = 8.4375) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 288.9 Tm
+(  Total = S/ 24.06) Tj
+/F1 12.0 Tf
+1 0 0 1 48.0 273.9 Tm
+() Tj
+/F2 12.0 Tf
+1 0 0 1 48.0 256.9 Tm
+(Notas) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 239.9 Tm
+(- 9.6 define cuantas HE hay; 8 define el valor hora de pago.) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 224.9 Tm
+(- Sin jornal en Area y sueldos -> importe 0.) Tj
+/F1 10.0 Tf
+1 0 0 1 48.0 209.9 Tm
+(- Codigo: js/rates.js - js/remuneracion.js) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000263 00000 n 
+0000002785 00000 n 
+0000002855 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2930
+%%EOF

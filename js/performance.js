@@ -64,7 +64,8 @@
   function lsSet(key, val) {
     try {
       var raw = JSON.stringify(val);
-      if (raw.length > 3500000) return false;
+      /* ~4.5 MB: caché chica en localStorage. Packs grandes van a IndexedDB. */
+      if (raw.length > 4500000) return false;
       root.localStorage.setItem(key, raw);
       return true;
     } catch (err) {
@@ -72,8 +73,84 @@
     }
   }
 
+  var IDB_NAME = "qbe.he";
+  var IDB_STORE = "packs";
+  var idbPromise = null;
+  function idbOpen() {
+    if (!root.indexedDB) return Promise.reject(new Error("no-idb"));
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(function (resolve, reject) {
+      var req = root.indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error("idb-open")); };
+    });
+    return idbPromise;
+  }
+  function idbGet(key) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(IDB_STORE, "readonly");
+        var req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+      });
+    }).catch(function () { return null; });
+  }
+  function idbSet(key, val) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(val, key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+        tx.onabort = function () { resolve(false); };
+      });
+    }).catch(function () { return false; });
+  }
+  function idbDel(key) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+      });
+    }).catch(function () { return false; });
+  }
+  /** Guarda pack: packs grandes → IndexedDB directo (evita Tracking Prevention / cuota). */
+  function packSet(key, val) {
+    var n = ((val && val.records) || []).length;
+    if (n > 2500) return idbSet(key, val);
+    if (lsSet(key, val)) {
+      idbDel(key);
+      return Promise.resolve(true);
+    }
+    return idbSet(key, val);
+  }
+  function packGet(key) {
+    return idbGet(key).then(function (fromIdb) {
+      if (fromIdb) return fromIdb;
+      return lsGet(key);
+    });
+  }
+  function packDel(key) {
+    try { root.localStorage.removeItem(key); } catch (err) {}
+    return idbDel(key);
+  }
+
   function nowMs() {
     return (root.performance && performance.now) ? performance.now() : Date.now();
+  }
+
+  /* Cede el hilo al navegador para que el loader no se congele. */
+  function yieldToUi() {
+    return new Promise(function (resolve) {
+      raf(function () { raf(resolve); });
+    });
   }
 
   QBE.perf = {
@@ -86,6 +163,10 @@
     cacheClear: cacheClear,
     lsGet: lsGet,
     lsSet: lsSet,
+    packGet: packGet,
+    packSet: packSet,
+    packDel: packDel,
     nowMs: nowMs,
+    yieldToUi: yieldToUi,
   };
 })(typeof window !== "undefined" ? window : globalThis);

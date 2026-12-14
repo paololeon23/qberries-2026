@@ -65,10 +65,12 @@ function makeSheet(name, values) {
     getMaxRows: function () { return Math.max(values.length, 200); },
     setName: function (n) { name = n; },
     setTabColor: function () {},
+    hideSheet: function () {},
+    autoResizeColumns: function () {},
     setColumnWidth: function () {},
     setRowHeight: function () {},
     setRowHeights: function () {},
-    clear: function () { values = []; },
+    clear: function () { values.length = 0; },
   };
 }
 function ss() {
@@ -87,6 +89,8 @@ function ss() {
       sheets.push(sh);
       return sh;
     },
+    setActiveSheet: function () {},
+    moveActiveSheet: function () {},
     deleteSheet: function (sh) {
       sheets = sheets.filter(function (s) { return s !== sh; });
     },
@@ -320,4 +324,47 @@ var heSafe = data(ctx.doGet({ parameter: { action: "he" } }));
 assert(heSafe.ok === true && heSafe.records.some(function (r) { return r.dni === "44444444"; }), "doGet he sigue ok con hoja rota");
 
 console.log("\n" + oks + " ok, " + fails + " fail");
+console.log("== Cloud pack (sin Properties) ==");
+props = {};
+cache = {};
+sheets = [makeSheet("PlanillaGeneralDetallado", planilla)];
+var big = [];
+var bi;
+for (bi = 0; bi < 1800; bi += 1) {
+  big.push({
+    dni: String(10000000 + bi),
+    nombres: "TRABAJADOR PRUEBA " + bi,
+    area: "COSECHA",
+    cargo: "COSECHADOR",
+    fecha: "2026-11-" + pad((bi % 28) + 1),
+    hrs: 1.5,
+    totalHrs: 11.1,
+    jornada: 9.6,
+    semana: 45,
+    mes: 11,
+    anio: 2026,
+    hInicio: "07:00",
+    hFin: "18:00",
+    imp: 0,
+  });
+}
+var pushBig = ctx.pushHe_({ records: big, areas: ["COSECHA"], sheets: [] });
+assert(pushBig.ok === true && pushBig.total === 1800, "push 1800 HE ok");
+assert(!props.QBE_CLOUD_CHUNKS, "ya no usa QBE_CLOUD_CHUNKS en Properties");
+assert(!sheets.some(function (s) { return s.getName() === "_QBE_CLOUD"; }), "ya no crea _QBE_CLOUD");
+assert(sheets.some(function (s) { return s.getName() === "HE_OFICIAL"; }), "crea hoja visible HE_OFICIAL");
+var oficial = null;
+sheets.forEach(function (s) { if (s.getName() === "HE_OFICIAL") oficial = s; });
+assert(oficial && oficial.getLastRow() === 1801, "HE_OFICIAL tiene encabezado + 1800 filas");
+var packOficial = ctx.loadPack_();
+assert(packOficial.source === "oficial" && packOficial.total === 1800, "loadPack lee solo HE_OFICIAL");
+assert(packOficial.records[0].fecha <= packOficial.records[packOficial.records.length - 1].fecha, "oficial ordenado por fecha");
+
+/* Simula Properties llenas (legado) y verifica que clearLegacy no revienta */
+props.QBE_CLOUD_CHUNKS = "5";
+props.QBE_CLOUD_0 = "{";
+props.QBE_CLOUD_1 = "bad";
+ctx.clearLegacyCloudProps_();
+assert(!props.QBE_CLOUD_0 && !props.QBE_CLOUD_CHUNKS, "limpia Properties legado");
+
 process.exit(fails ? 1 : 0);

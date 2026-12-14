@@ -1,17 +1,12 @@
 /**
- * Parser de planilla QBerries.
- * Mapea SOLO columnas reales del Excel "Reporte Planilla General Detallado".
- * No inventa horas, importes, fechas ni porcentajes.
+ * Parser QBerries Horas Extras.
  *
- * Encabezado real (3 filas):
- *   A Apellidos y Nombres | B DNI | C Fecha Ingreso | D Fecha Cese
- *   E Cargo | F ÁREA | G ETAPA | H JORNAL | I Ingresos
- *   I2 HORAS EXTRAS | K2 Horas 100% | M2 B.Asistencia | O2 B.Labores
- *   Q2 D. Medico | S2 BONO COSECHA | U2 REINTEGROS | W2 Movilidad | Y2 TOTAL PLANILLA
- *   Fila 3: Cantidad | Importe (por cada grupo de ingresos)
+ * Formato principal: "Reporte_Horas"
+ *   Documento, Trabajador, Tipo de Planilla, Macro Partida, Ceco, Fecha, Total Horas…
+ *   Se suman las horas del día por persona. Si Total > 9.6 → extras = Total − 9.6.
+ *   El importe S/ se calcula luego con Áreas y sueldos (no viene en el Excel).
  *
- * Del dashboard de HE solo entran: HORAS EXTRAS y Horas 100%.
- * Si en una hoja aparecen columnas 25% / 35% / F-TRABAJO / SEMANA / MES, también se leen.
+ * Formato legado: "Reporte Planilla General Detallado" (HORAS EXTRAS / 100%).
  */
 (function (root) {
   var QBE = root.QBE || (root.QBE = {});
@@ -45,8 +40,20 @@
   }
   function asNumber(v) {
     if (v == null || v === "") return 0;
-    if (typeof v === "number") return isFinite(v) ? v : 0;
+    if (typeof v === "number") {
+      if (!isFinite(v)) return 0;
+      // Serial Excel de solo hora (fracción de día)
+      if (v > 0 && v < 1.5) return v * 24;
+      return v;
+    }
     if (typeof v === "boolean") return v ? 1 : 0;
+    if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime())) {
+      var y = v.getFullYear();
+      if (y < 1970) {
+        return v.getUTCHours() + v.getUTCMinutes() / 60 + v.getUTCSeconds() / 3600;
+      }
+      return v.getHours() + v.getMinutes() / 60 + v.getSeconds() / 3600;
+    }
     var s = String(v).trim();
     if (!s) return 0;
     if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) {
@@ -90,7 +97,8 @@
   function parseDay(v) {
     if (v == null || v === "") return "";
     if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime())) {
-      return v.getFullYear() + "-" + pad(v.getMonth() + 1) + "-" + pad(v.getDate());
+      // SheetJS cellDates: fecha Excel en UTC
+      return v.getUTCFullYear() + "-" + pad(v.getUTCMonth() + 1) + "-" + pad(v.getUTCDate());
     }
     if (typeof v === "number") return excelSerialToYmd(v);
     var s = String(v).trim();
@@ -126,7 +134,8 @@
     return -1;
   }
   function isoWeek(ymd) {
-    if (!ymd) return 0;
+    ymd = String(ymd || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return 0;
     var p = ymd.split("-");
     var date = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
     var day = date.getUTCDay() || 7;
@@ -135,12 +144,35 @@
     return Math.ceil(((date - yearStart) / 86400000 + 1) / 7);
   }
   function isoWeekYear(ymd) {
-    if (!ymd) return 0;
+    ymd = String(ymd || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return 0;
     var p = ymd.split("-");
     var date = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
     var day = date.getUTCDay() || 7;
     date.setUTCDate(date.getUTCDate() + 4 - day);
     return date.getUTCFullYear();
+  }
+  /* Lunes→domingo de una semana ISO (para evolución diaria). */
+  function isoWeekDates(week, year) {
+    week = Number(week) || 0;
+    year = Number(year) || 0;
+    if (!(week >= 1 && week <= 53) || !(year >= 2000 && year <= 2100)) return [];
+    var jan4 = new Date(Date.UTC(year, 0, 4));
+    var day = jan4.getUTCDay() || 7;
+    var monday = new Date(jan4);
+    monday.setUTCDate(jan4.getUTCDate() - day + 1 + (week - 1) * 7);
+    var out = [];
+    var i;
+    for (i = 0; i < 7; i += 1) {
+      var d = new Date(monday);
+      d.setUTCDate(monday.getUTCDate() + i);
+      out.push(
+        d.getUTCFullYear() + "-" +
+        pad(d.getUTCMonth() + 1) + "-" +
+        pad(d.getUTCDate())
+      );
+    }
+    return out;
   }
   function mesNombre(m) {
     return MESES[(Number(m) || 1) - 1] || "";
@@ -151,6 +183,143 @@
     var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
     if (isNaN(d.getTime())) return ymd;
     return DIAS[d.getDay()] + ", " + pad(d.getDate()) + " de " + mesNombre(d.getMonth() + 1).toLowerCase() + " de " + d.getFullYear();
+  }
+  function fechaCorta(ymd) {
+    if (!ymd) return "";
+    var p = String(ymd).split("-");
+    if (p.length < 3) return String(ymd);
+    return pad(Number(p[2])) + "/" + pad(Number(p[1])) + "/" + p[0];
+  }
+  function formatClock(v) {
+    if (v == null || v === "") return "";
+    /* SheetJS cellDates: reloj Excel. Texto "dd/mm/aaaa HH:MM" por regex. */
+    if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime())) {
+      var hh = v.getHours();
+      var mm = v.getMinutes();
+      var uh = v.getUTCHours();
+      var um = v.getUTCMinutes();
+      if (hh === 0 && mm === 0 && (uh !== 0 || um !== 0)) {
+        hh = uh;
+        mm = um;
+      }
+      return pad(hh) + ":" + pad(mm);
+    }
+    if (typeof v === "number" && isFinite(v)) {
+      var frac = v % 1;
+      if (frac < 0) frac += 1;
+      if (v >= 0 && v < 1.5) {
+        var minsA = Math.round(frac * 24 * 60);
+        return pad(Math.floor(minsA / 60) % 24) + ":" + pad(minsA % 60);
+      }
+      if (v > 48) {
+        var minsB = Math.round(frac * 24 * 60);
+        return pad(Math.floor(minsB / 60) % 24) + ":" + pad(minsB % 60);
+      }
+    }
+    var s = String(v).trim();
+    if (!s) return "";
+    var epoch = s.match(/1899-12-3[01][ T](\d{1,2}):(\d{2})/);
+    if (epoch) return pad(Number(epoch[1])) + ":" + pad(Number(epoch[2]));
+    var withDate = s.match(/\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\s+(\d{1,2}):(\d{2})/);
+    if (withDate) return pad(Number(withDate[1])) + ":" + pad(Number(withDate[2]));
+    var iso = s.match(/\d{4}-\d{2}-\d{2}[ T](\d{1,2}):(\d{2})/);
+    if (iso) return pad(Number(iso[1])) + ":" + pad(Number(iso[2]));
+    var only = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (only) return pad(Number(only[1])) + ":" + pad(Number(only[2]));
+    var any = s.match(/(\d{1,2}):(\d{2})/);
+    if (any) return pad(Number(any[1])) + ":" + pad(Number(any[2]));
+    if (/^1899-12-3[01]/.test(s)) return "";
+    return "";
+  }
+  /** Uno o varios turnos → "13:00" o "07:30 / 13:00". */
+  function formatClockList(v) {
+    if (v == null || v === "") return "";
+    if (Object.prototype.toString.call(v) === "[object Date]" || typeof v === "number") {
+      return formatClock(v);
+    }
+    var s = String(v).trim();
+    if (!s) return "";
+    if (s.indexOf("/") < 0 && s.indexOf("|") < 0 && s.indexOf("\n") < 0) {
+      return formatClock(s);
+    }
+    var parts = s.split(/\s*\/\s*|\s*\|\s*|\n+/);
+    var out = [];
+    parts.forEach(function (p) {
+      var c = formatClock(p);
+      if (c) out.push(c);
+    });
+    return out.join(" / ");
+  }
+  function clockToMins(hhmm) {
+    var m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return 0;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+  /** Minutos entre dos relojes (cruza medianoche si fin < inicio). */
+  function clockPairHours(hi, hf) {
+    var a = clockToMins(hi);
+    var b = clockToMins(hf);
+    if (!hi || !hf) return 0;
+    var d = b - a;
+    if (d < 0) d += 24 * 60;
+    return d / 60;
+  }
+  /** Suma real de turnos: 07:30–12:00 + 13:00–18:06 = 9.6 h. */
+  function hoursFromTurnos(turnos) {
+    var sum = 0;
+    var n = 0;
+    (turnos || []).forEach(function (t) {
+      if (!t || !t.hi || !t.hf) return;
+      sum += clockPairHours(t.hi, t.hf);
+      n += 1;
+    });
+    return n ? hours(sum) : 0;
+  }
+  function hoursFromClockFields(hInicio, hFin) {
+    var his = String(hInicio || "").split(/\s*\/\s*/);
+    var hfs = String(hFin || "").split(/\s*\/\s*/);
+    var turnos = [];
+    var i;
+    for (i = 0; i < Math.max(his.length, hfs.length); i += 1) {
+      var hi = String(his[i] || "").trim();
+      var hf = String(hfs[i] || "").trim();
+      if (!hi && !hf) continue;
+      turnos.push({ hi: hi, hf: hf });
+    }
+    return hoursFromTurnos(turnos);
+  }
+  /** Une horas de turnos en el orden del día (no reordenar fin por su cuenta). */
+  function clocksFromTurnos(turnos, field) {
+    var list = (turnos || []).slice().sort(function (a, b) {
+      return (a.ord - b.ord) || String(a.hi).localeCompare(String(b.hi));
+    });
+    var out = [];
+    var seen = {};
+    list.forEach(function (t) {
+      var s = String((t && t[field]) || "").trim();
+      if (!s || seen[s]) return;
+      seen[s] = 1;
+      out.push(s);
+    });
+    return out.join(" / ");
+  }
+  function horasPagoCell(v) {
+    if (v == null || v === "") return 0;
+    if (typeof v === "number" && isFinite(v)) {
+      if (v > 0 && v < 1.5) return hours(v * 24);
+      return hours(v);
+    }
+    var s = String(v).trim().replace(/,/g, ".");
+    if (!s) return 0;
+    if (/[+]/.test(s)) {
+      var sum = 0;
+      s.split("+").forEach(function (part) {
+        var n = parseFloat(String(part).replace(/[^0-9.\-]/g, ""));
+        if (isFinite(n)) sum += n;
+      });
+      return hours(sum);
+    }
+    return hours(asNumber(v));
   }
   function fillRight(row) {
     var out = row.slice();
@@ -194,14 +363,16 @@
     return out;
   }
 
+  var JORNADA_BASE = 9.6;
+
   var IDENTITY = {
     nombres: ["apellidos y nombres", "trabajador", "nombres y apellidos", "nombre", "apellidos"],
-    dni: ["dni", "documento", "nro documento", "numero documento", "codigo trabajador"],
+    dni: ["dni", "documento", "nro documento", "numero documento", "codigo trabajador", "codigo trabajador"],
     fechaIngreso: ["fecha ingreso", "f ingreso", "f. ingreso"],
     fechaCese: ["fecha cese", "f cese", "f. cese"],
     cargo: ["cargo", "tipo de planilla"],
-    area: ["area", "ceco"],
-    etapa: ["etapa"],
+    area: ["area", "ceco", "macro partida"],
+    etapa: ["etapa", "fundo"],
     jornal: ["jornal"],
   };
   var DATE_KEYS = ["f trabajo", "fecha trabajo", "fecha", "f-trabajo", "f trabajo"];
@@ -346,8 +517,12 @@
       dni: "",
       nombres: "",
       cargo: "",
+      actividad: "",
       area: "",
+      macro: "",
       etapa: "",
+      fundo: "",
+      supervisor: "",
       jornal: 0,
       fechaIngreso: "",
       fechaCese: "",
@@ -356,6 +531,10 @@
       mes: 0,
       mesNombre: "",
       semana: 0,
+      totalHrs: 0,
+      jornada: 0,
+      hInicio: "",
+      hFin: "",
       hrs25: 0,
       imp25: 0,
       hrs35: 0,
@@ -375,9 +554,19 @@
     rec.nombres = asText(rec.nombres).toUpperCase();
     rec.dni = digits(rec.dni, 12);
     rec.cargo = asText(rec.cargo).toUpperCase();
+    rec.actividad = asText(rec.actividad || rec.cargo).toUpperCase();
+    if (!rec.cargo && rec.actividad) rec.cargo = rec.actividad;
     rec.area = asText(rec.area).toUpperCase();
+    /* Actividad CALIDAD manda sobre Código Grupo (ej. COSECHA + CALIDAD → ASEG. CALIDAD). */
+    if (QBE.data && QBE.data.areaFromRecord) rec.area = QBE.data.areaFromRecord(rec);
+    else if (QBE.data && QBE.data.areaKey) rec.area = QBE.data.areaKey(rec.area);
+    rec.macro = asText(rec.macro).toUpperCase();
     rec.etapa = asText(rec.etapa).toUpperCase();
+    rec.fundo = asText(rec.fundo || rec.etapa).toUpperCase();
+    rec.supervisor = asText(rec.supervisor).toUpperCase();
     rec.jornal = money(rec.jornal);
+    rec.totalHrs = hours(rec.totalHrs || 0);
+    rec.jornada = hours(rec.jornada || 0);
     rec.hrs25 = hours(rec.hrs25);
     rec.hrs35 = hours(rec.hrs35);
     rec.hrs100 = hours(rec.hrs100);
@@ -405,6 +594,9 @@
     if (!rec.semana && period) rec.semana = period.semana || 0;
     rec.mesNombre = rec.mes ? mesNombre(rec.mes) : "";
     rec.fechaLarga = rec.fecha ? fechaLarga(rec.fecha) : "";
+    rec.fechaCorta = rec.fecha ? fechaCorta(rec.fecha) : "";
+    rec.hInicio = asText(rec.hInicio);
+    rec.hFin = asText(rec.hFin);
     return rec;
   }
   function isTotalLabel(s) {
@@ -415,11 +607,257 @@
     return rec.hrs > 0.0001 || rec.imp > 0.0001;
   }
   function fingerprint(rec) {
+    /* Un trabajador + un día = una fila HE (evita duplicar por área distinta). */
+    if (rec && (rec.jornada || rec.totalHrs || rec.hInicio || rec.hFin)) {
+      return [rec.dni, rec.fecha].join("|");
+    }
     return [rec.dni, rec.fecha, rec.area, rec.cargo, rec.semana, rec.hrsHe, rec.impHe, rec.hrs25, rec.hrs35, rec.hrs100, rec.imp].join("|");
+  }
+
+  function headerMapFlat(row) {
+    var map = {};
+    (row || []).forEach(function (cell, idx) {
+      var f = fold(cell);
+      if (!f || map[f] != null) return;
+      map[f] = idx;
+    });
+    return map;
+  }
+  function colOf(map, names) {
+    var i;
+    for (i = 0; i < names.length; i += 1) {
+      if (map[names[i]] != null) return map[names[i]];
+    }
+    return null;
+  }
+  function isReporteHoras(rows) {
+    var scan = Math.min((rows || []).length, 6);
+    var r;
+    for (r = 0; r < scan; r += 1) {
+      var m = headerMapFlat(rows[r]);
+      var hasDoc = colOf(m, ["documento", "dni", "codigo trabajador"]) != null;
+      var hasName = colOf(m, ["trabajador", "apellidos y nombres", "nombres y apellidos"]) != null;
+      var hasTotal = colOf(m, ["total horas", "horas", "hrs"]) != null;
+      var hasFecha = colOf(m, ["fecha", "f trabajo", "f. trabajo"]) != null;
+      var hasMacro = colOf(m, ["macro partida", "ceco", "actividad", "codigo grupo", "grupo"]) != null;
+      if (hasDoc && hasName && hasTotal && hasFecha && hasMacro) return r;
+      if (hasDoc && hasName && hasTotal && hasFecha && colOf(m, ["hora inicio", "hora fin", "horas pago"]) != null) return r;
+    }
+    return -1;
+  }
+  function parseReporteHoras(rows, sheetName) {
+    var headerAt = isReporteHoras(rows);
+    if (headerAt < 0) {
+      return { ok: false, tipo: "desconocido", hoja: sheetName || "", records: [], columnas: [], omitidas: 0, filasLeidas: 0 };
+    }
+    var mapFlat = headerMapFlat(rows[headerAt]);
+    var ix = {
+      dni: colOf(mapFlat, ["documento", "dni"]),
+      codigo: colOf(mapFlat, ["codigo trabajador"]),
+      nombres: colOf(mapFlat, ["trabajador", "apellidos y nombres", "nombres y apellidos", "nombre"]),
+      cargo: colOf(mapFlat, ["actividad", "partida presupuestaria", "tipo de planilla", "cargo"]),
+      actividad: colOf(mapFlat, ["actividad"]),
+      area: colOf(mapFlat, ["codigo grupo", "código grupo", "grupo", "area", "macro partida", "ceco"]),
+      macro: colOf(mapFlat, ["macro partida", "ceco"]),
+      fundo: colOf(mapFlat, ["fundo"]),
+      etapa: colOf(mapFlat, ["fundo", "etapa", "modulo"]),
+      supervisor: colOf(mapFlat, ["supervisor"]),
+      fecha: colOf(mapFlat, ["fecha", "f trabajo", "f. trabajo"]),
+      ingreso: colOf(mapFlat, ["f ingreso", "f. ingreso", "fecha ingreso"]),
+      cese: colOf(mapFlat, ["f cese", "f. cese", "fecha cese"]),
+      hInicio: colOf(mapFlat, ["h inicio", "hora inicio", "hora de inicio", "horainicio", "inicio"]),
+      hFin: colOf(mapFlat, ["h fin", "hora fin", "hora de fin", "horafin", "fin"]),
+      hPago: colOf(mapFlat, ["horas pago", "h pago", "hrs pago", "horas pagadas", "hora pago"]),
+      total: colOf(mapFlat, ["total horas", "suma h", "suma horas", "horas", "hrs"]),
+    };
+    function topKey(mapObj) {
+      var best = "";
+      var bestHrs = -1;
+      Object.keys(mapObj || {}).forEach(function (k) {
+        if (mapObj[k] > bestHrs) {
+          bestHrs = mapObj[k];
+          best = k;
+        }
+      });
+      return best;
+    }
+    var buckets = {};
+    var areasSeen = {};
+    function noteArea(name) {
+      var k = QBE.data && QBE.data.areaKey ? QBE.data.areaKey(name) : String(name || "").trim().toUpperCase();
+      if (k) areasSeen[k] = 1;
+    }
+    var skipped = 0;
+    var i;
+    var lastFecha = "";
+    var lastDni = "";
+    var lastNombres = "";
+    var usePago = ix.hPago != null;
+    for (i = headerAt + 1; i < rows.length; i += 1) {
+      var row = rows[i] || [];
+      var empty = true;
+      var k;
+      for (k = 0; k < row.length; k += 1) {
+        if (!isBlank(row[k])) { empty = false; break; }
+      }
+      if (empty) continue;
+      var nombres = asText(cell(row, ix.nombres)) || lastNombres;
+      var dni = digits(asText(cell(row, ix.dni)) || asText(cell(row, ix.codigo)), 12) || lastDni;
+      if (isTotalLabel(nombres) || isTotalLabel(dni)) { skipped += 1; continue; }
+      if (!dni && !nombres) { skipped += 1; continue; }
+      var fecha = parseDay(cell(row, ix.fecha));
+      if (!fecha) fecha = parseDay(cell(row, ix.hInicio)) || parseDay(cell(row, ix.hFin));
+      if (!fecha) fecha = lastFecha;
+      if (!fecha) { skipped += 1; continue; }
+      lastFecha = fecha;
+      if (dni) lastDni = dni;
+      if (nombres) lastNombres = nombres;
+      var hi = formatClock(cell(row, ix.hInicio));
+      var hf = formatClock(cell(row, ix.hFin));
+      var hrsSeg = usePago ? horasPagoCell(cell(row, ix.hPago)) : 0;
+      var hrsDia = !usePago ? hours(asNumber(cell(row, ix.total))) : hours(asNumber(cell(row, ix.total)));
+      if (!(hrsSeg > 0) && !(hrsDia > 0) && !hi && !hf) { skipped += 1; continue; }
+      var area = asText(cell(row, ix.area));
+      var macro = asText(cell(row, ix.macro));
+      var actividad = asText(cell(row, ix.actividad)) || asText(cell(row, ix.cargo));
+      var cargo = actividad || asText(cell(row, ix.cargo));
+      var fundo = asText(cell(row, ix.fundo)) || asText(cell(row, ix.etapa));
+      var supervisor = asText(cell(row, ix.supervisor));
+      var key = dni + "|" + fecha;
+      var b = buckets[key];
+      if (!b) {
+        b = {
+          dni: dni,
+          nombres: nombres,
+          cargo: cargo,
+          actividad: actividad,
+          area: area,
+          macro: macro,
+          fundo: fundo,
+          supervisor: supervisor,
+          etapa: fundo,
+          fechaIngreso: parseDay(cell(row, ix.ingreso)),
+          fechaCese: parseDay(cell(row, ix.cese)),
+          fecha: fecha,
+          pagoSum: 0,
+          segSum: 0,
+          dayMax: 0,
+          usedPago: false,
+          turnos: [],
+          areaHrs: {},
+          actividadHrs: {},
+          fundoHrs: {},
+          supervisorHrs: {},
+          hoja: sheetName || "",
+          fila: i + 1,
+        };
+        buckets[key] = b;
+      }
+      if (hrsSeg > 0) {
+        b.pagoSum += hrsSeg;
+        b.usedPago = true;
+      }
+      if (hrsDia > 0) {
+        b.segSum += hrsDia;
+        if (hrsDia > b.dayMax) b.dayMax = hrsDia;
+      }
+      if (hi || hf) {
+        b.turnos.push({
+          hi: hi || "",
+          hf: hf || "",
+          ord: clockToMins(hi || hf),
+        });
+      }
+      var weight = hrsSeg > 0 ? hrsSeg : (hrsDia > 0 ? hrsDia : 0.01);
+      if (nombres) b.nombres = nombres;
+      if (cargo) b.cargo = cargo;
+      if (actividad) {
+        b.actividadHrs[actividad] = (b.actividadHrs[actividad] || 0) + weight;
+        b.actividad = actividad;
+        b.cargo = actividad;
+      }
+      if (area) {
+        b.areaHrs[area] = (b.areaHrs[area] || 0) + weight;
+        b.area = area;
+        noteArea(area);
+      }
+      if (macro) b.macro = macro;
+      if (fundo) {
+        b.fundoHrs[fundo] = (b.fundoHrs[fundo] || 0) + weight;
+        b.fundo = fundo;
+      }
+      if (supervisor) {
+        b.supervisorHrs[supervisor] = (b.supervisorHrs[supervisor] || 0) + weight;
+        b.supervisor = supervisor;
+      }
+    }
+    var records = [];
+    Object.keys(buckets).forEach(function (key) {
+      var b = buckets[key];
+      /* Relojes del día mandan (07:30–12:00 + 13:00–18:06 = 9.6). Si faltan, Excel. */
+      var fromClocks = hoursFromTurnos(b.turnos);
+      var fromSheet = hours(
+        b.usedPago && b.pagoSum > 0
+          ? b.pagoSum
+          : (b.segSum > 0 ? b.segSum : b.dayMax)
+      );
+      var total = hours(fromClocks > 0 ? fromClocks : fromSheet);
+      var topArea = topKey(b.areaHrs) || b.area || "";
+      if (topArea) noteArea(topArea);
+      if (!(total > JORNADA_BASE)) {
+        skipped += 1;
+        return;
+      }
+      var extras = hours(total - JORNADA_BASE);
+      var topAct = topKey(b.actividadHrs) || b.actividad || b.cargo || "";
+      var topFundo = topKey(b.fundoHrs) || b.fundo || "";
+      var topSup = topKey(b.supervisorHrs) || b.supervisor || "";
+      var rec = emptyRecord();
+      rec.dni = b.dni;
+      rec.nombres = b.nombres;
+      rec.cargo = topAct;
+      rec.actividad = topAct;
+      rec.area = topArea;
+      rec.macro = b.macro || "";
+      rec.fundo = topFundo;
+      rec.supervisor = topSup;
+      rec.etapa = topFundo;
+      rec.fechaIngreso = b.fechaIngreso;
+      rec.fechaCese = b.fechaCese;
+      rec.fecha = b.fecha;
+      /* Turnos en orden: 07:30→12:00 y 13:00→18:06 (como validación). */
+      rec.hInicio = clocksFromTurnos(b.turnos, "hi");
+      rec.hFin = clocksFromTurnos(b.turnos, "hf");
+      rec.hrsHe = extras;
+      rec.hrs = extras;
+      rec.totalHrs = total;
+      rec.jornada = JORNADA_BASE;
+      rec.hoja = b.hoja;
+      rec.fila = b.fila;
+      finalize(rec, parseSheetPeriod(sheetName || ""), false);
+      records.push(rec);
+    });
+    var areasList = Object.keys(areasSeen).sort(function (a, b) {
+      return String(a).localeCompare(String(b), "es", { numeric: true });
+    });
+    return {
+      ok: true,
+      tipo: "reporte_horas",
+      hoja: sheetName || "",
+      headerRows: 1,
+      columnas: Object.keys(ix).filter(function (k) { return ix[k] != null; }),
+      kinds: { he: true },
+      records: records,
+      areas: areasList,
+      filasLeidas: Math.max(0, rows.length - headerAt - 1),
+      omitidas: skipped,
+      jornada: JORNADA_BASE,
+    };
   }
 
   function parseAoA(rows, sheetName) {
     rows = rows || [];
+    if (isReporteHoras(rows) >= 0) return parseReporteHoras(rows, sheetName);
     var period = parseSheetPeriod(sheetName || "");
     var found = buildColumnMap(rows);
     var map = found.map || {};
@@ -490,7 +928,7 @@
       if (!ws) return;
       var aoa = [];
       if (root.XLSX && XLSX.utils && XLSX.utils.sheet_to_json) {
-        aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+        aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", blankrows: false });
       }
       sheets.push({ name: name, rows: aoa });
     });
@@ -506,6 +944,7 @@
     var all = [];
     var meta = [];
     var seen = {};
+    var areasSeen = {};
     (sheets || []).forEach(function (sh) {
       var parsed = parseAoA(sh.rows || sh.values || [], sh.name);
       meta.push({
@@ -515,16 +954,24 @@
         columnas: parsed.columnas,
         omitidas: parsed.omitidas,
       });
+      (parsed.areas || []).forEach(function (a) {
+        if (a) areasSeen[a] = 1;
+      });
       parsed.records.forEach(function (rec) {
+        if (rec && rec.area) areasSeen[rec.area] = 1;
         var fp = fingerprint(rec);
         if (seen[fp]) return;
         seen[fp] = 1;
         all.push(rec);
       });
     });
+    var areas = Object.keys(areasSeen).sort(function (a, b) {
+      return String(a).localeCompare(String(b), "es", { numeric: true });
+    });
     return {
       ok: true,
       records: all,
+      areas: areas,
       sheets: meta,
       duplicadosEvitados: Object.keys(seen).length !== all.length ? 0 : 0,
       generatedAt: new Date().toISOString(),
@@ -539,13 +986,22 @@
     parseDay: parseDay,
     isoWeek: isoWeek,
     isoWeekYear: isoWeekYear,
+    isoWeekDates: isoWeekDates,
     mesNombre: mesNombre,
     fechaLarga: fechaLarga,
+    fechaCorta: fechaCorta,
+    hoursFromClockFields: hoursFromClockFields,
+    hoursFromTurnos: hoursFromTurnos,
+    formatClock: formatClock,
+    formatClockList: formatClockList,
     parseAoA: parseAoA,
     parseWorkbook: parseWorkbook,
     mergeSheets: mergeSheets,
     fingerprint: fingerprint,
     hasHe: hasHe,
+    JORNADA_BASE: JORNADA_BASE,
+    isReporteHoras: isReporteHoras,
+    parseReporteHoras: parseReporteHoras,
     MESES: MESES,
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -52,10 +52,47 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
+  function splitCuando(r) {
+    var raw = String((r && r.cuando) || "").trim();
+    if (raw) {
+      var parts = raw.split(",");
+      if (parts.length >= 2) {
+        return {
+          fecha: parts[0].trim(),
+          hora: parts.slice(1).join(",").trim(),
+        };
+      }
+      var sp = raw.split(/\s+/);
+      if (sp.length >= 2 && /^\d{1,2}:\d{2}/.test(sp[sp.length - 1])) {
+        return { fecha: sp.slice(0, -1).join(" "), hora: sp[sp.length - 1] };
+      }
+      return { fecha: raw, hora: "—" };
+    }
+    if (r && r.at) {
+      try {
+        var d = new Date(r.at);
+        return {
+          fecha: d.toLocaleDateString("es-PE", {
+            timeZone: (QBE.config && QBE.config.tz) || "America/Lima",
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+          }),
+          hora: d.toLocaleTimeString("es-PE", {
+            timeZone: (QBE.config && QBE.config.tz) || "America/Lima",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          }),
+        };
+      } catch (err) {}
+    }
+    return { fecha: "—", hora: "—" };
+  }
   function render() {
     var body = document.getElementById("audit-body");
     var pager = document.getElementById("audit-pager");
-    var count = document.getElementById("audit-count");
     if (!body) return;
     var rows = load();
     var pages = Math.max(1, Math.ceil(rows.length / SIZE));
@@ -64,13 +101,21 @@
     var from = (page - 1) * SIZE;
     var slice = rows.slice(from, from + SIZE);
     if (!slice.length) {
-      body.innerHTML = '<tr class="empty"><td colspan="4">Todavía no hay movimientos registrados.</td></tr>';
+      body.innerHTML = '<tr class="empty"><td colspan="5"><div class="empty-block">' +
+        '<span class="empty-title">No hay registros</span>' +
+        '<span class="empty-sub">Aún no hay movimientos en el sistema.</span></div></td></tr>';
     } else {
       body.innerHTML = slice.map(function (r) {
-        return "<tr><td>" + esc(r.cuando) + "</td><td>" + esc(r.usuario) + "</td><td>" + esc(r.accion) + "</td><td>" + esc(r.detalle) + "</td></tr>";
+        var wh = splitCuando(r);
+        return "<tr>" +
+          '<td class="audit-fecha">' + esc(wh.fecha) + "</td>" +
+          '<td class="audit-hora">' + esc(wh.hora) + "</td>" +
+          "<td>" + esc(r.usuario) + "</td>" +
+          "<td>" + esc(r.accion) + "</td>" +
+          "<td>" + esc(r.detalle) + "</td>" +
+          "</tr>";
       }).join("");
     }
-    if (count) count.textContent = rows.length.toLocaleString("es-PE") + " movimiento" + (rows.length === 1 ? "" : "s");
     if (pager) {
       pager.innerHTML = '<button type="button" data-pg="-1" ' + (page <= 1 ? "disabled" : "") + ">‹</button>" +
         "<span>Página " + page + " de " + pages + "</span>" +
